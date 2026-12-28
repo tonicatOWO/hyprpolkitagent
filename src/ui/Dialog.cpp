@@ -55,9 +55,21 @@ void CDialog::setPrompt(const std::string& text, bool echo) {
     if (newPrompt.empty())
         newPrompt = "Password";
 
+    // pam_fprintd_grosshack with "conditional" prompts for a password while a
+    // fingerprint is being verified. Keep that prompt hidden (and the "Use
+    // password" option visible) until the user opts in or the scan ends.
+    if (m_fpPending && !m_preferPassword) {
+        m_promptText = newPrompt;
+        m_promptEcho = echo;
+        if (m_passwordField)
+            m_passwordField->rebuild()->placeholder(std::string{newPrompt})->password(!echo)->commence();
+        return;
+    }
+
     // a real password prompt: pam wants typed input now, so reveal the field and button
     // if a preceding cue had hidden them. no-op when already visible (password-only auth).
     m_sawPasswordPrompt = true;
+    showUsePwOption(false);
     showPasswordField(true);
 
     // initial prompt arrives after build() and would clobber the first keystroke
@@ -137,15 +149,78 @@ void CDialog::showPasswordField(bool show) {
     }
 }
 
-void CDialog::setInfo(const std::string& text) {
-    // a pam cue (fingerprint reader, security key) that arrives before any password
-    // prompt means pam is not asking for a password yet. hide the field until it does,
-    // and reveal it only if pam falls back to a password prompt. matches polkit-gnome.
-    if (!text.empty() && !m_sawPasswordPrompt)
-        showPasswordField(false);
+void CDialog::showUsePwOption(bool show) {
+    if (!m_btnRow || !m_usePwButton)
+        return;
+    if (show == m_usePwShown)
+        return;
+    m_usePwShown = show;
+    if (show)
+        m_btnRow->addChild(m_usePwButton);
+    else
+        m_btnRow->removeChild(m_usePwButton);
+}
+
+void CDialog::choosePassword() {
+    m_preferPassword    = true;
+    m_sawPasswordPrompt = true;
+    showUsePwOption(false);
     if (m_infoLabel)
-        m_infoLabel->setText(std::string{text});
-    showStatus(m_infoWrap, m_infoShown, !text.empty());
+        m_infoLabel->setText(std::string{});
+    showStatus(m_infoWrap, m_infoShown, false);
+    if (m_passwordField) {
+        m_passwordField->rebuild()->placeholder(std::string{m_promptText})->commence();
+        m_passwordField->setText(std::string{});
+        m_passwordField->setPassword(!m_promptEcho);
+    }
+    m_currentPassword.clear();
+    if (m_authEnabled && m_authButton) {
+        m_authEnabled = false;
+        m_authButton->setEnabled(false);
+    }
+    showPasswordField(true);
+    if (m_passwordField)
+        m_passwordField->focus();
+}
+
+void CDialog::setInfo(const std::string& text) {
+    static constexpr std::string_view FP_CUE = "fingerprint: ";
+    static constexpr std::string_view FP_END = "fingerprint-end: ";
+
+    std::string display = text;
+    if (text.starts_with(FP_CUE)) {
+        // fingerprint verification is pending and the concurrent password
+        // prompt must stay hidden until the user asks for it.
+        display     = text.substr(FP_CUE.size());
+        m_fpPending = true;
+        if (!m_sawPasswordPrompt)
+            showPasswordField(false);
+        if (!m_preferPassword)
+            showUsePwOption(true);
+    } else if (text.starts_with(FP_END)) {
+        // fingerprint verification finished (success or failure): show the
+        // password prompt that was held back, in case pam does not prompt again.
+        display     = text.substr(FP_END.size());
+        m_fpPending = false;
+        showUsePwOption(false);
+        if (!m_sawPasswordPrompt) {
+            m_sawPasswordPrompt = true;
+            showPasswordField(true);
+            if (m_passwordField) {
+                m_passwordField->rebuild()->placeholder(std::string{m_promptText})->commence();
+                m_passwordField->focus();
+            }
+        }
+    } else if (!text.empty() && !m_sawPasswordPrompt) {
+        // a pam cue (fingerprint reader, security key) that arrives before any password
+        // prompt means pam is not asking for a password yet. hide the field until it does,
+        // and reveal it only if pam falls back to a password prompt. matches polkit-gnome.
+        showPasswordField(false);
+    }
+
+    if (m_infoLabel)
+        m_infoLabel->setText(display);
+    showStatus(m_infoWrap, m_infoShown, !display.empty());
 }
 
 void CDialog::setError(const std::string& text) {
@@ -369,6 +444,15 @@ void CDialog::build() {
                            })
                            ->commence();
         btnRow->addChild(m_authButton);
+
+        // only attached while a fingerprint is pending and the user has not
+        // chosen password auth yet (see showUsePwOption).
+        m_usePwButton = CButtonBuilder::begin()
+                            ->label(std::string{"Use password"})
+                            ->noBorder(true)
+                            ->noBg(true)
+                            ->onMainClick([this](CSharedPointer<CButtonElement>) { choosePassword(); })
+                            ->commence();
         outer->addChild(btnRow);
         m_btnRow = btnRow;
     }

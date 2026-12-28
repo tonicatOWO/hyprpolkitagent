@@ -31,6 +31,8 @@ class CDialog {
     void                                                            buildPasswordField();
     void                                                            showStatus(Hyprutils::Memory::CSharedPointer<Hyprtoolkit::IElement>& wrap, bool& shown, bool show);
     void                                                            showPasswordField(bool show);
+    void                                                            showUsePwOption(bool show);
+    void                                                            choosePassword();
 
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::IBackend>        m_backend;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::IWindow>         m_window;
@@ -40,6 +42,7 @@ class CDialog {
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::CTextElement>    m_infoLabel;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::CTextElement>    m_capsLockLabel;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::CButtonElement>  m_authButton;
+    Hyprutils::Memory::CSharedPointer<Hyprtoolkit::CButtonElement>  m_usePwButton;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::CButtonElement>  m_detailsButton;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::IElement>        m_detailsContainer;
     Hyprutils::Memory::CSharedPointer<Hyprtoolkit::IElement>        m_detailsParent;
@@ -64,5 +67,8 @@ class CDialog {
     bool                                                            m_infoShown      = false;
     bool                                                            m_sawPasswordPrompt = false;
     bool                                                            m_passwordVisible   = true;
+    bool                                                            m_fpPending         = false;
+    bool                                                            m_preferPassword    = false;
+    bool                                                            m_usePwShown        = false;
     std::string                                                     m_promptText     = "Password";
 };
